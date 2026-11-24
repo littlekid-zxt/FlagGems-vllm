@@ -31,11 +31,7 @@ from flaggems_vllm.runtime.backend._thead.ops.flash_mla_with_kvcache import (
 from flaggems_vllm.runtime.backend._thead.ops.flash_mla_with_kvcache_w8a8 import (
     flash_mla_with_kvcache_w8a8,
 )
-from flaggems_vllm.runtime.backend._thead.ops.fused_moe import (
-    fused_experts_impl,
-    inplace_fused_experts,
-    outplace_fused_experts,
-)
+from flaggems_vllm.runtime.backend._thead.ops.fused_moe import fused_experts_impl
 from flaggems_vllm.runtime.backend._thead.ops.gdn_w8a16_int8 import (
     chunk_gated_delta_rule_w8a16_int8,
     gdn_w8a16_int8,
@@ -82,10 +78,8 @@ __all__ = [
     "grouped_gemma_rmsnorm",
     "hc_combine",
     "indexer_k_quant_and_cache",
-    "inplace_fused_experts",
     "int8_einsum",
     "megapreattention",
-    "outplace_fused_experts",
     "per_token_group_quant_fp8",
     "persistent_topk",
     "qsa_prepare",
