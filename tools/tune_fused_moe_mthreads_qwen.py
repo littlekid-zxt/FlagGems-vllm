@@ -49,6 +49,11 @@ TLE_CONFIGS = {
     "dense_g1s2_g2w16": ((2, 256, 8), (2, 256, 16)),
     "dense_g1w16_g2w16": ((4, 256, 16), (2, 256, 16)),
     "dense_narrow": ((3, 128, 4), (2, 128, 4)),
+    "dense_prod64": ((4, 256, 8, 64, 4), (2, 256, 16, 64, 4)),
+    "dense_prod128": ((4, 256, 8, 128, 4), (2, 256, 16, 128, 4)),
+    "dense_prod_w1": ((4, 256, 8, 24, 1), (2, 256, 16, 24, 1)),
+    "dense_prod_w8": ((4, 256, 8, 64, 8), (2, 256, 16, 64, 8)),
+    "dense_prod64_previous": ((3, 256, 8, 64, 4), (2, 256, 8, 64, 4)),
 }
 
 
@@ -83,6 +88,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--groups", nargs="+", choices=sorted(SHAPES), default=list(SHAPES))
     parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--variants", nargs="+", default=None)
     parser.add_argument("--output", default="/data/zhouxt/mthreads_qwen_tune.json")
     args = parser.parse_args()
 
@@ -119,6 +125,8 @@ def main():
                         (name, config) for name, config in PADDED_CONFIGS.items()
                     )
                 variants.extend((name, config) for name, config in TLE_CONFIGS.items())
+                if args.variants is not None:
+                    variants = [row for row in variants if row[0] in args.variants]
 
                 for round_index in range(args.rounds):
                     baseline_ms = measure(lambda: mthreads_fused_moe_op(*tensors))
@@ -146,7 +154,11 @@ def main():
                                 BN,
                                 NUM_WARPS,
                             ):
-                                stages, bn, warps = g1 if K == hidden_size else g2
+                                stages, bn, warps, *producer = (
+                                    g1 if K == hidden_size else g2
+                                )
+                                producer_regs = producer[0] if producer else 24
+                                producer_warps = producer[1] if len(producer) > 1 else 4
                                 return original_tle_gemm(
                                     a_buf,
                                     w,
@@ -159,6 +171,8 @@ def main():
                                     stages,
                                     bn,
                                     warps,
+                                    producer_regs,
+                                    producer_warps,
                                 )
 
                             moe_impl._tle_gemm = configured_tle_gemm

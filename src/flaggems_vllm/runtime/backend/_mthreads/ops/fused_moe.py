@@ -3203,6 +3203,8 @@ def _tle_grouped_gemm_kernel(
     BN: tl.constexpr,
     TK: tl.constexpr,
     STAGES: tl.constexpr,
+    PRODUCER_WARPS: tl.constexpr,
+    PRODUCER_REGS: tl.constexpr,
 ):
     pid = tl.program_id(0)
     num_n = tl.cdiv(N, BN)
@@ -3224,8 +3226,8 @@ def _tle_grouped_gemm_kernel(
                 (pipe.writer(), A, B, pm, pn, expert, N, K, BM, BN, TK),
             ),
         ],
-        worker_num_warps=[4],
-        worker_num_regs=[24],
+        worker_num_warps=[PRODUCER_WARPS],
+        worker_num_regs=[PRODUCER_REGS],
     )
 
 
@@ -3257,7 +3259,21 @@ def _tle_ready(w1, w2, total, H, n_inter):
     return True
 
 
-def _tle_gemm(a_buf, w, out, m_indices, E, total, N, K, STAGES, BN=128, NUM_WARPS=4):
+def _tle_gemm(
+    a_buf,
+    w,
+    out,
+    m_indices,
+    E,
+    total,
+    N,
+    K,
+    STAGES,
+    BN=128,
+    NUM_WARPS=4,
+    PRODUCER_REGS=24,
+    PRODUCER_WARPS=4,
+):
     b2 = w.view(E * N, K)
     A = _tle_desc(a_buf, (128, 64))
     B = _tle_desc(b2, (BN, 64))
@@ -3273,6 +3289,8 @@ def _tle_gemm(a_buf, w, out, m_indices, E, total, N, K, STAGES, BN=128, NUM_WARP
         BN=BN,
         TK=64,
         STAGES=STAGES,
+        PRODUCER_WARPS=PRODUCER_WARPS,
+        PRODUCER_REGS=PRODUCER_REGS,
         num_warps=NUM_WARPS,
     )
 
