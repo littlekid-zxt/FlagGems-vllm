@@ -144,6 +144,62 @@ def _candidates(stage):
             f"bm{block_m}_bn{block_n}_bk{block_k}_w{num_warps}_s{num_stages}",
             stage_overrides,
         ))
+    for warps in (4, 8, 16):
+        result.append((
+            f"sdk_w{warps}_s2",
+            {
+                name: {
+                    "BLOCK_SIZE_M": 128,
+                    "BLOCK_SIZE_N": 128,
+                    "BLOCK_SIZE_K": 64,
+                    "GROUP_SIZE_M": 1,
+                    "num_warps": warps,
+                    "num_stages": 2,
+                    "PAIR_GATE_UP_DOT": False,
+                }
+                for name in stage_names
+            },
+        ))
+    for warps in (4, 8):
+        result.append((
+            f"sdk_ws_w{warps}_s2",
+            {
+                name: {
+                    "BLOCK_SIZE_M": 128,
+                    "BLOCK_SIZE_N": 128,
+                    "BLOCK_SIZE_K": 64,
+                    "GROUP_SIZE_M": 1,
+                    "num_warps": warps,
+                    "num_stages": 2,
+                    "PAIR_GATE_UP_DOT": False,
+                    "WARP_SPECIALIZE": True,
+                }
+                for name in stage_names
+            },
+        ))
+    result.append((
+        "sdk_unfused_w4_s2",
+        {
+            "gemm1": {
+                "BLOCK_SIZE_M": 128,
+                "BLOCK_SIZE_N": 128,
+                "BLOCK_SIZE_K": 64,
+                "GROUP_SIZE_M": 1,
+                "num_warps": 4,
+                "num_stages": 2,
+                "PAIR_GATE_UP_DOT": False,
+                "UNFUSE_SILU": True,
+            },
+            "gemm2": {
+                "BLOCK_SIZE_M": 128,
+                "BLOCK_SIZE_N": 128,
+                "BLOCK_SIZE_K": 64,
+                "GROUP_SIZE_M": 1,
+                "num_warps": 4,
+                "num_stages": 2,
+            },
+        },
+    ))
     return result
 
 
