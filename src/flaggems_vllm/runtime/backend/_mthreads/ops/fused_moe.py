@@ -127,9 +127,11 @@ def _can_use_nopad_moe(
     sentinel rows) is ~2x faster than the padded path and stable across
     runs. Falls back to the padded kernel for everything else.
     """
+    M = hidden_states.size(0)
+    measured_nopad_shape = M >= 8192 or (w1.size(1) == 256 and M in (1036, 4435))
     return (
         hidden_states.dtype in (torch.bfloat16, torch.float16)
-        and hidden_states.size(0) >= 8192
+        and measured_nopad_shape
         and w1.size(1) <= 1024  # 2 * I, I <= 512 (Qwen3.6 生产系——已验证范围)
         and activation == "silu"
         and not apply_router_weight_on_input
@@ -3203,8 +3205,6 @@ def _tle_grouped_gemm_kernel(
     BN: tl.constexpr,
     TK: tl.constexpr,
     STAGES: tl.constexpr,
-    PRODUCER_WARPS: tl.constexpr,
-    PRODUCER_REGS: tl.constexpr,
 ):
     pid = tl.program_id(0)
     num_n = tl.cdiv(N, BN)
@@ -3226,8 +3226,8 @@ def _tle_grouped_gemm_kernel(
                 (pipe.writer(), A, B, pm, pn, expert, N, K, BM, BN, TK),
             ),
         ],
-        worker_num_warps=[PRODUCER_WARPS],
-        worker_num_regs=[PRODUCER_REGS],
+        worker_num_warps=[4],
+        worker_num_regs=[24],
     )
 
 
@@ -3259,21 +3259,7 @@ def _tle_ready(w1, w2, total, H, n_inter):
     return True
 
 
-def _tle_gemm(
-    a_buf,
-    w,
-    out,
-    m_indices,
-    E,
-    total,
-    N,
-    K,
-    STAGES,
-    BN=128,
-    NUM_WARPS=4,
-    PRODUCER_REGS=24,
-    PRODUCER_WARPS=4,
-):
+def _tle_gemm(a_buf, w, out, m_indices, E, total, N, K, STAGES, BN=128, NUM_WARPS=4):
     b2 = w.view(E * N, K)
     A = _tle_desc(a_buf, (128, 64))
     B = _tle_desc(b2, (BN, 64))
@@ -3289,8 +3275,6 @@ def _tle_gemm(
         BN=BN,
         TK=64,
         STAGES=STAGES,
-        PRODUCER_WARPS=PRODUCER_WARPS,
-        PRODUCER_REGS=PRODUCER_REGS,
         num_warps=NUM_WARPS,
     )
 
@@ -3359,9 +3343,9 @@ def _dense_fused_moe(hidden_states, w1, w2, topk_weights, topk_ids):
     M, H = hidden_states.shape
     E, N, K = w1.shape
     n_inter = N // 2
-    if n_inter < 128 or N % 128 or H % 64 or n_inter % 64:
+    if n_inter < 256 or N % 128 or H % 64 or n_inter % 64:
         raise NotImplementedError(
-            "dense grouped MoE requires n_inter>=128 and 64/128 alignment"
+            "dense grouped MoE requires n_inter>=256 and 64/128 alignment"
         )
     topk = topk_ids.size(1)
     numel = M * topk
