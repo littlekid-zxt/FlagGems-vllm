@@ -106,6 +106,7 @@ def _candidates(stage):
                 "gemm2": {
                     "PERSISTENT_GEMM": True,
                     "FLATTEN": True,
+                    "DISALLOW_ACC_MULTI_BUFFER": True,
                 }
             },
         ))

@@ -1829,6 +1829,7 @@ def _metax_persistent_fused_moe_kernel(
     FUSE_SILU: tl.constexpr,
     WARP_SPECIALIZE: tl.constexpr = False,
     FLATTEN: tl.constexpr = False,
+    DISALLOW_ACC_MULTI_BUFFER: tl.constexpr = False,
 ):
     pid = tl.program_id(axis=0)
     num_programs = tl.num_programs(axis=0)
@@ -1840,7 +1841,13 @@ def _metax_persistent_fused_moe_kernel(
     offs = tl.arange(0, BLOCK_SIZE_M).to(tl.int64)
     offs_k = tl.arange(0, BLOCK_SIZE_K)
 
-    for tile_id in tl.range(pid, num_tiles, num_programs, flatten=FLATTEN):
+    for tile_id in tl.range(
+        pid,
+        num_tiles,
+        num_programs,
+        flatten=FLATTEN,
+        disallow_acc_multi_buffer=DISALLOW_ACC_MULTI_BUFFER,
+    ):
         group_id = tile_id // num_pid_in_group
         first_pid_m = group_id * GROUP_SIZE_M
         group_size_m = min(num_pid_m - first_pid_m, GROUP_SIZE_M)
