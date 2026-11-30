@@ -52,6 +52,29 @@ TLE_CONFIGS = {
 }
 
 
+def padded_tile(bm=64, bn=128, bk=32, group=8, warps=8, stages=1):
+    return {
+        "BLOCK_SIZE_M": bm,
+        "BLOCK_SIZE_N": bn,
+        "BLOCK_SIZE_K": bk,
+        "GROUP_SIZE_M": group,
+        "num_warps": warps,
+        "num_stages": stages,
+    }
+
+
+PADDED_CONFIGS = {
+    "padded_bm32": padded_tile(bm=32, group=1),
+    "padded_bm128": padded_tile(bm=128),
+    "padded_bk64": padded_tile(bk=64),
+    "padded_w4": padded_tile(warps=4),
+    "padded_bn64_w4": padded_tile(bn=64, warps=4),
+    "padded_s2": padded_tile(stages=2),
+    "padded_bm32_bk64": padded_tile(bm=32, bk=64, group=1, warps=4),
+    "padded_bm128_bk64": padded_tile(bm=128, bk=64),
+}
+
+
 def measure(fn, warmup=100, rep=100):
     return triton.testing.do_bench(fn, warmup=warmup, rep=rep, return_mode="median")
 
@@ -69,6 +92,7 @@ def main():
         raise RuntimeError("this tuner requires FlagTree TLE")
 
     original_tle_gemm = moe_impl._tle_gemm
+    original_get_config = moe_impl.try_get_optimal_moe_config
     results = []
     output = Path(args.output)
 
@@ -91,19 +115,22 @@ def main():
                 variants = [("current", None)]
                 if group == "i128":
                     variants.append(("nopad", None))
+                    variants.extend(
+                        (name, config) for name, config in PADDED_CONFIGS.items()
+                    )
                 variants.extend((name, config) for name, config in TLE_CONFIGS.items())
 
                 for round_index in range(args.rounds):
                     baseline_ms = measure(lambda: mthreads_fused_moe_op(*tensors))
                     for variant_name, config in variants:
-                        if variant_name == "current":
-                            fn = lambda: flaggems_vllm.fused_experts_impl(*tensors)
-                        elif variant_name == "nopad":
+                        if variant_name == "nopad":
                             fn = lambda: moe_impl.nopad_fused_moe(*tensors)
-                        else:
+                        elif variant_name in TLE_CONFIGS:
                             fn = lambda: moe_impl._dense_fused_moe(*tensors)
+                        else:
+                            fn = lambda: flaggems_vllm.fused_experts_impl(*tensors)
 
-                        if config is not None:
+                        if variant_name in TLE_CONFIGS:
                             g1, g2 = config
 
                             def configured_tle_gemm(
@@ -138,6 +165,21 @@ def main():
                         else:
                             moe_impl._tle_gemm = original_tle_gemm
 
+                        if variant_name in PADDED_CONFIGS:
+                            overrides = PADDED_CONFIGS[variant_name]
+
+                            def configured_padded(*fn_args, **fn_kwargs):
+                                value = original_get_config(*fn_args, **fn_kwargs)
+                                is_tuple = isinstance(value, tuple)
+                                config, embedded = value if is_tuple else (value, None)
+                                tuned = dict(config)
+                                tuned.update(overrides)
+                                return (tuned, embedded) if is_tuple else tuned
+
+                            moe_impl.try_get_optimal_moe_config = configured_padded
+                        else:
+                            moe_impl.try_get_optimal_moe_config = original_get_config
+
                         result = fn()
                         torch.musa.synchronize()
                         torch.testing.assert_close(result, reference, rtol=1e-1, atol=atol)
@@ -163,6 +205,7 @@ def main():
                         save_results()
     finally:
         moe_impl._tle_gemm = original_tle_gemm
+        moe_impl.try_get_optimal_moe_config = original_get_config
 
     for variant_name in [name for name, _ in variants]:
         selected = [row["speedup"] for row in results if row["variant"] == variant_name]
