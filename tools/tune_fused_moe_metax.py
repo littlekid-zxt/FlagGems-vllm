@@ -100,6 +100,15 @@ def _candidates(stage):
             "persistent_group4",
             {"gemm2": {"PERSISTENT_GEMM": True, "GROUP_SIZE_M": 4}},
         ))
+        result.append((
+            "persistent_flatten",
+            {
+                "gemm2": {
+                    "PERSISTENT_GEMM": True,
+                    "FLATTEN": True,
+                }
+            },
+        ))
     if stage == "both":
         result.append((
             "no_pair_no_swap",
