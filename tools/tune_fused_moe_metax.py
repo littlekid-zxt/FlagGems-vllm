@@ -16,18 +16,22 @@
 
 import argparse
 import math
+import sys
+from pathlib import Path
 
-import torch
-import triton
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import torch  # noqa: E402
+import triton  # noqa: E402
 
 if torch.cuda.is_available() and "MetaX" in torch.cuda.get_device_name(0):
-    from vllm.model_executor.layers.fused_moe.fused_moe import (  # noqa: F401
+    from vllm.model_executor.layers.fused_moe.fused_moe import (  # noqa: E402,F401
         fused_experts_impl as _metax_fused_experts_impl,
     )
 
-import flaggems_vllm
-from benchmark import test_fused_moe as moe_bench
-from flaggems_vllm.runtime.backend._metax.ops import fused_moe as impl
+import flaggems_vllm  # noqa: E402
+from benchmark import test_fused_moe as moe_bench  # noqa: E402
+from flaggems_vllm.runtime.backend._metax.ops import fused_moe as impl  # noqa: E402
 
 
 def _candidates(stage):
